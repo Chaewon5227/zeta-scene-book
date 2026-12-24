@@ -92,7 +92,7 @@
     b.disabled = false; b.textContent = label; place();
   }
 
-  // '버튼이 안 보여요' 점검: 대화 내용 없이 주소의 도메인과 크기만 알려요.
+  // '버튼이 안 보여요' 점검: 대화 내용 없이 대화방 제목, 주소의 도메인, 크기만 알려요.
   chrome.runtime.onMessage.addListener(msg => {
     if (msg.type !== 'diagnose') return;
     const size = el => { const r = el.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; };
@@ -100,6 +100,7 @@
     const hostOf = u => { try { return new URL(u, location.href).host || u.slice(0, 5); } catch { return '?'; } };
     chrome.runtime.sendMessage({ type: 'report', nonce: msg.nonce, text: [
       `[${framed ? '프레임' : '페이지'}] ${location.host || location.protocol} ${innerWidth}x${innerHeight} 대화방:${inRoom()} 버튼:${buttons.size}`,
+      ...[...buttons.keys()].slice(0, 1).map(i => `  찾은 제목: ${readRoomTitle(findScroller(i)) || '없음'}`),
       ...[...document.images].filter(big).map(i => `  그림 ${size(i)} 원본${i.naturalWidth} ${hostOf(i.currentSrc)}`),
       ...[...document.querySelectorAll('iframe')].filter(big).map(f => `  끼워진 화면 ${size(f)} ${hostOf(f.src)}`)
     ].join('\n') });

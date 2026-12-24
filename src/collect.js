@@ -83,22 +83,42 @@ function readVisibleLines(scroller, limitY = Infinity) {
   });
 }
 
-// 대화방 제목: 대화 목록 밖, 화면 위쪽에 있는 글 가운데 가장 왼쪽 것을 골라요.
+// 스크롤해도 제자리에 있는 글인지: 대화 목록 밖에 있거나, 안에 있어도 고정된 표시줄이면 true
+function isPinned(el, scroller) {
+  if (scroller !== document.scrollingElement && !scroller.contains(el)) return true;
+  for (let p = el; p && p !== scroller; p = p.parentElement) {
+    if (p.tagName === 'HEADER' || /fixed|sticky/.test(getComputedStyle(p).position)) return true;
+  }
+  return false;
+}
+
+// 실제로 눈에 보이는 글인지: 표시줄 뒤에 가려진 대화를 걸러내요.
+function isOnTop(el, r) {
+  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+  return !!hit && (hit.contains(el) || el.contains(hit));
+}
+
+// 대화방 제목은 항상 대화창 맨 위에 있어요.
+// 고정된 표시줄에서 먼저 찾고, 없으면 눈에 보이는 가장 윗줄에서 찾아요. 같은 줄에서는 가장 왼쪽 글이 제목이에요.
 function readRoomTitle(scroller) {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  let best = null;
+  const found = [];
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const text = n.data.trim(), el = n.parentElement;
     if (!text || text.length > 60 || el.closest('script,style,noscript')) continue;
-    if (scroller !== document.scrollingElement && scroller.contains(el)) continue;
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
     if (r.width < 10 || r.height < 10 || r.top < 0 || r.bottom > SCENE_CONFIG.titleArea) continue;
     if (getComputedStyle(el).visibility === 'hidden') continue;
-    if (!best || r.left < best.left) best = { text, left: r.left };
+    found.push({ text, el, r });
   }
-  return best ? best.text : '';
+  const pinned = found.filter(f => isPinned(f.el, scroller));
+  const pool = pinned.length ? pinned : found.filter(f => isOnTop(f.el, f.r));
+  if (!pool.length) return '';
+  const first = pool.reduce((a, b) => (b.r.top < a.r.top ? b : a));
+  const sameRow = pool.filter(f => f.r.top < first.r.bottom);
+  return sameRow.reduce((a, b) => (b.r.left < a.r.left ? b : a)).text;
 }
 
 const lineKey = l => l.kind + '|' + l.text;
