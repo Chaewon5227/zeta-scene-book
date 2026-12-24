@@ -83,22 +83,43 @@ function readVisibleLines(scroller, limitY = Infinity) {
   });
 }
 
-// 대화방 제목: 대화 목록 밖, 화면 위쪽에 있는 글 가운데 가장 왼쪽 것을 골라요.
-function readRoomTitle(scroller) {
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  let best = null;
+// ── 대화방 제목 ──
+// 대화창 위쪽에 있는 글과 그 위치를 모두 읽어요. 웹 컴포넌트 안쪽(shadow root)도 살펴봐요.
+function readTopTexts(root = document.body, found = []) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType === 1) { if (n.shadowRoot) readTopTexts(n.shadowRoot, found); continue; }
     const text = n.data.trim(), el = n.parentElement;
-    if (!text || text.length > 60 || el.closest('script,style,noscript')) continue;
-    if (scroller !== document.scrollingElement && scroller.contains(el)) continue;
+    if (!text || text.length > 60 || !el || el.closest('script,style,noscript')) continue;
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
     if (r.width < 10 || r.height < 10 || r.top < 0 || r.bottom > SCENE_CONFIG.titleArea) continue;
     if (getComputedStyle(el).visibility === 'hidden') continue;
-    if (!best || r.left < best.left) best = { text, left: r.left };
+    found.push({ text, top: r.top, bottom: r.bottom, left: r.left });
   }
-  return best ? best.text : '';
+  return found;
+}
+
+// 가장 윗줄에서 가장 왼쪽에 있는 글이 제목이에요.
+function pickTitle(texts) {
+  if (!texts.length) return '';
+  const first = texts.reduce((a, b) => (b.top < a.top ? b : a));
+  return texts.filter(t => t.top < first.bottom).reduce((a, b) => (b.left < a.left ? b : a)).text;
+}
+
+// 대화를 살짝 스크롤해 봐요. 따라 움직이면 대화, 제자리에 남으면 제목 표시줄이에요.
+async function readRoomTitle(scroller) {
+  const before = readTopTexts(), start = scroller.scrollTop;
+  const move = top => scroller.scrollTo({ top, behavior: 'instant' });
+  move(start - 60);
+  if (Math.abs(scroller.scrollTop - start) < 20) move(start + 60);
+  const moved = Math.abs(scroller.scrollTop - start) >= 20;
+  await wait(200);
+  const after = readTopTexts();
+  move(start);
+  if (!moved) return ''; // 스크롤할 수 없으면 대화와 구분할 수 없어요.
+  return pickTitle(before.filter(b => after.some(a => a.text === b.text && Math.abs(a.top - b.top) < 2)));
 }
 
 const lineKey = l => l.kind + '|' + l.text;

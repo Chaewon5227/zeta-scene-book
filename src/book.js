@@ -12,14 +12,21 @@ const decode = async url => createImageBitmap(await (await fetch(url)).blob());
 const NO_BOOK = '이름 없는 책';
 const show = id => ['editor', 'shelf', 'book'].forEach(k => { $(k).hidden = k !== id; });
 
+// 대화방 제목을 쓰고, 제목을 못 찾았으면 가장 많이 말한 인물의 이름을 써요.
+function autoBook(s) {
+  if (s.roomTitle) return s.roomTitle;
+  const count = {};
+  for (const l of s.lines) if (l.speaker && l.speaker !== '나') count[l.speaker] = (count[l.speaker] || 0) + 1;
+  return Object.keys(count).sort((a, b) => count[b] - count[a])[0] || '';
+}
+
 // ── 편집 화면 ──
 async function openScene(s) {
   scene = s; bitmap = null;
   scene.title ??= '';
-  // 담을 책: 이미 정한 책 → 이 대화방에서 마지막으로 쓴 책 → 대화방 제목 → 처음 나온 화자
-  const room = 'room:' + scene.roomId;
-  scene.book ??= (scene.roomId && (await db.get(room))[room])
-    || scene.roomTitle || scene.lines.find(l => l.speaker && l.speaker !== '나')?.speaker || '';
+  // 담을 책: 이미 정한 책 → 이 대화방에서 직접 바꾼 이름 → 대화방 제목이나 인물 이름
+  const room = 'roomBook:' + scene.roomId;
+  scene.book ??= (scene.roomId && (await db.get(room))[room]) || autoBook(scene);
   $('inBook').value = scene.book;
   $('bookList').replaceChildren(...(await allBooks()).map(b => new Option(b.name, b.name)));
   // 처음에는 스냅샷 바로 앞 8문장을 골라 두어요.
@@ -93,7 +100,10 @@ $('keep').onclick = async () => {
   try {
     scene.book = scene.book.trim() || NO_BOOK;
     $('inBook').value = scene.book;
-    await db.set({ ['scene:' + scene.id]: scene, ...(scene.roomId && { ['room:' + scene.roomId]: scene.book }) });
+    await db.set({ ['scene:' + scene.id]: scene });
+    // 직접 바꾼 이름만 기억해요. 자동으로 정한 이름은 다음에 다시 찾아요.
+    const room = 'roomBook:' + scene.roomId;
+    if (scene.roomId) await (scene.book === autoBook(scene) ? db.remove(room) : db.set({ [room]: scene.book }));
     await db.remove('draft:' + scene.id);
     history.replaceState(null, '', '?scene=' + scene.id);
     say(`‘${scene.book}’에 담았어요.`);
@@ -159,8 +169,10 @@ $('rename').onclick = async () => {
   if (!to || to === from) return;
   if ((await allBooks()).some(b => b.name === to) && !confirm(`‘${to}’ 책이 이미 있어요. 두 책을 합칠까요?`)) return;
   const changes = {};
-  for (const s of current.scenes) changes['scene:' + s.id] = { ...s, book: to };
-  for (const [k, v] of Object.entries(await db.get(null))) if (k.startsWith('room:') && v === from) changes[k] = to;
+  for (const s of current.scenes) {
+    changes['scene:' + s.id] = { ...s, book: to };
+    if (s.roomId) changes['roomBook:' + s.roomId] = to;
+  }
   await db.set(changes);
   await openBook(to);
   $('bookStatus').textContent = '이름을 바꿨어요.';

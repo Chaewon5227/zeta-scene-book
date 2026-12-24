@@ -81,7 +81,7 @@
     let label = '장면 저장';
     try {
       const image = await localImage(imageUrl(img));
-      const title = readRoomTitle(findScroller(img));
+      const title = await readRoomTitle(findScroller(img));
       const lines = await collectBefore(img);
       const res = await chrome.runtime.sendMessage({ type: 'open-scene', scene: { image, lines, roomTitle: title } });
       if (!res?.ok) throw new Error(res?.error);
@@ -92,18 +92,26 @@
     b.disabled = false; b.textContent = label; place();
   }
 
-  // '버튼이 안 보여요' 점검: 대화 내용 없이 주소의 도메인과 크기만 알려요.
-  chrome.runtime.onMessage.addListener(msg => {
-    if (msg.type !== 'diagnose') return;
+  // '버튼이 안 보여요' 점검: 대화 내용 없이 대화방 제목, 주소의 도메인, 크기만 알려요.
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    // 제목이 대화창 프레임이 아니라 바깥 제타 페이지에 있을 때, background가 물어봐요.
+    if (msg.type === 'room-title') { reply(pickTitle(readTopTexts())); return; }
+    if (msg.type === 'diagnose') diagnose(msg.nonce);
+  });
+
+  async function diagnose(nonce) {
+    const [snapshot] = buttons.keys();
+    const title = snapshot ? await readRoomTitle(findScroller(snapshot)) : pickTitle(readTopTexts());
     const size = el => { const r = el.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; };
     const big = el => el.getBoundingClientRect().width >= 150 && el.getBoundingClientRect().height >= 150;
     const hostOf = u => { try { return new URL(u, location.href).host || u.slice(0, 5); } catch { return '?'; } };
-    chrome.runtime.sendMessage({ type: 'report', nonce: msg.nonce, text: [
+    chrome.runtime.sendMessage({ type: 'report', nonce, text: [
       `[${framed ? '프레임' : '페이지'}] ${location.host || location.protocol} ${innerWidth}x${innerHeight} 대화방:${inRoom()} 버튼:${buttons.size}`,
+      ...(inRoom() ? [`  찾은 제목: ${title || '없음'} (위쪽 글 ${readTopTexts().length}개)`] : []),
       ...[...document.images].filter(big).map(i => `  그림 ${size(i)} 원본${i.naturalWidth} ${hostOf(i.currentSrc)}`),
       ...[...document.querySelectorAll('iframe')].filter(big).map(f => `  끼워진 화면 ${size(f)} ${hostOf(f.src)}`)
     ].join('\n') });
-  });
+  }
 
   let queued = false;
   const later = fn => () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; fn(); }); } };
