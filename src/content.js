@@ -81,8 +81,9 @@
     let label = '장면 저장';
     try {
       const image = await localImage(imageUrl(img));
+      const title = readRoomTitle(findScroller(img));
       const lines = await collectBefore(img);
-      const res = await chrome.runtime.sendMessage({ type: 'open-scene', scene: { image, lines } });
+      const res = await chrome.runtime.sendMessage({ type: 'open-scene', scene: { image, lines, roomTitle: title } });
       if (!res?.ok) throw new Error(res?.error);
     } catch (e) {
       console.error('[장면책]', e);

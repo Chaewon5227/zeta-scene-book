@@ -83,6 +83,24 @@ function readVisibleLines(scroller, limitY = Infinity) {
   });
 }
 
+// 대화방 제목: 대화 목록 밖, 화면 위쪽에 있는 글 가운데 가장 왼쪽 것을 골라요.
+function readRoomTitle(scroller) {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let best = null;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const text = n.data.trim(), el = n.parentElement;
+    if (!text || text.length > 60 || el.closest('script,style,noscript')) continue;
+    if (scroller !== document.scrollingElement && scroller.contains(el)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const r = range.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10 || r.top < 0 || r.bottom > SCENE_CONFIG.titleArea) continue;
+    if (getComputedStyle(el).visibility === 'hidden') continue;
+    if (!best || r.left < best.left) best = { text, left: r.left };
+  }
+  return best ? best.text : '';
+}
+
 const lineKey = l => l.kind + '|' + l.text;
 
 // 위쪽 화면(upper)과 이미 모은 줄(lower)의 겹치는 부분을 찾아 이어 붙여요. 못 찾으면 null.
