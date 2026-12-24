@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "장면책 - 스냅샷을 소설 한 쪽으로",
   "short_name": "장면책",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "제타 스냅샷 옆에 그 순간의 대화를 소설처럼 적어 저장하고, 캐릭터마다 책으로 만들어요. (비공식)",
   "permissions": [
     "storage",
