@@ -83,42 +83,43 @@ function readVisibleLines(scroller, limitY = Infinity) {
   });
 }
 
-// 스크롤해도 제자리에 있는 글인지: 대화 목록 밖에 있거나, 안에 있어도 고정된 표시줄이면 true
-function isPinned(el, scroller) {
-  if (scroller !== document.scrollingElement && !scroller.contains(el)) return true;
-  for (let p = el; p && p !== scroller; p = p.parentElement) {
-    if (p.tagName === 'HEADER' || /fixed|sticky/.test(getComputedStyle(p).position)) return true;
-  }
-  return false;
-}
-
-// 실제로 눈에 보이는 글인지: 표시줄 뒤에 가려진 대화를 걸러내요.
-function isOnTop(el, r) {
-  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-  return !!hit && (hit.contains(el) || el.contains(hit));
-}
-
-// 대화방 제목은 항상 대화창 맨 위에 있어요.
-// 고정된 표시줄에서 먼저 찾고, 없으면 눈에 보이는 가장 윗줄에서 찾아요. 같은 줄에서는 가장 왼쪽 글이 제목이에요.
-function readRoomTitle(scroller) {
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const found = [];
+// ── 대화방 제목 ──
+// 대화창 위쪽에 있는 글과 그 위치를 모두 읽어요. 웹 컴포넌트 안쪽(shadow root)도 살펴봐요.
+function readTopTexts(root = document.body, found = []) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType === 1) { if (n.shadowRoot) readTopTexts(n.shadowRoot, found); continue; }
     const text = n.data.trim(), el = n.parentElement;
-    if (!text || text.length > 60 || el.closest('script,style,noscript')) continue;
+    if (!text || text.length > 60 || !el || el.closest('script,style,noscript')) continue;
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
     if (r.width < 10 || r.height < 10 || r.top < 0 || r.bottom > SCENE_CONFIG.titleArea) continue;
     if (getComputedStyle(el).visibility === 'hidden') continue;
-    found.push({ text, el, r });
+    found.push({ text, top: r.top, bottom: r.bottom, left: r.left });
   }
-  const pinned = found.filter(f => isPinned(f.el, scroller));
-  const pool = pinned.length ? pinned : found.filter(f => isOnTop(f.el, f.r));
-  if (!pool.length) return '';
-  const first = pool.reduce((a, b) => (b.r.top < a.r.top ? b : a));
-  const sameRow = pool.filter(f => f.r.top < first.r.bottom);
-  return sameRow.reduce((a, b) => (b.r.left < a.r.left ? b : a)).text;
+  return found;
+}
+
+// 가장 윗줄에서 가장 왼쪽에 있는 글이 제목이에요.
+function pickTitle(texts) {
+  if (!texts.length) return '';
+  const first = texts.reduce((a, b) => (b.top < a.top ? b : a));
+  return texts.filter(t => t.top < first.bottom).reduce((a, b) => (b.left < a.left ? b : a)).text;
+}
+
+// 대화를 살짝 스크롤해 봐요. 따라 움직이면 대화, 제자리에 남으면 제목 표시줄이에요.
+async function readRoomTitle(scroller) {
+  const before = readTopTexts(), start = scroller.scrollTop;
+  const move = top => scroller.scrollTo({ top, behavior: 'instant' });
+  move(start - 60);
+  if (Math.abs(scroller.scrollTop - start) < 20) move(start + 60);
+  const moved = Math.abs(scroller.scrollTop - start) >= 20;
+  await wait(200);
+  const after = readTopTexts();
+  move(start);
+  if (!moved) return ''; // 스크롤할 수 없으면 대화와 구분할 수 없어요.
+  return pickTitle(before.filter(b => after.some(a => a.text === b.text && Math.abs(a.top - b.top) < 2)));
 }
 
 const lineKey = l => l.kind + '|' + l.text;
