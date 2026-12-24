@@ -113,3 +113,34 @@ export function renderScene(scene, bitmap) {
   }
   return sheets;
 }
+
+// ── 책 표지 ── 책 이름에 따라 천 색이 정해져서, 같은 책은 늘 같은 색이에요.
+const CLOTH = ['#24443b', '#5b2a35', '#2b3a5c', '#6a4a1f', '#46325a', '#1f4a57'];
+const clothOf = name => CLOTH[[...name].reduce((n, ch) => (n * 31 + ch.codePointAt(0)) >>> 0, 7) % CLOTH.length];
+
+export function renderCover(book, bitmap) {
+  const c = document.createElement('canvas');
+  c.width = PAGE.w; c.height = PAGE.h;
+  const ctx = c.getContext('2d'), m = 110, side = PAGE.w - m * 2;
+  ctx.fillStyle = clothOf(book.name); ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#0003'; ctx.fillRect(0, 0, 34, c.height); // 책등 쪽 접힘
+  if (bitmap) { // 표지 그림은 가운데를 정사각형으로 보여 줘요.
+    const s = Math.min(bitmap.width, bitmap.height);
+    ctx.drawImage(bitmap, (bitmap.width - s) / 2, (bitmap.height - s) / 2, s, s, m, m, side, side);
+  }
+  ctx.fillStyle = '#f7f5ee'; ctx.font = `700 54px ${FONT}`;
+  const rows = wrap(t => ctx.measureText(t).width, book.name, side, 0).slice(0, 2);
+  rows.forEach((t, i) => ctx.fillText(t, m, m + side + 92 + i * 70));
+  ctx.globalAlpha = .85; ctx.font = `400 26px ${FONT}`;
+  const who = wrap(t => ctx.measureText(t).width, book.people.join(', '), side, 0)[0] || '';
+  ctx.fillText(who, m, m + side + 92 + (rows.length - 1) * 70 + 54);
+  return c;
+}
+
+// 표지도 본문과 같은 펼침면 크기로 만들어요. 왼쪽은 뒤표지예요.
+export function coverSheet(book, bitmap) {
+  const [c, ctx] = sheet();
+  ctx.fillStyle = clothOf(book.name); ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(renderCover(book, bitmap), PAGE.w, 0);
+  return c;
+}

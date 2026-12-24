@@ -1,4 +1,4 @@
-import { renderScene, loadFonts } from './layout.js';
+import { renderScene, renderCover, coverSheet, loadFonts } from './layout.js';
 const $ = id => document.getElementById(id);
 const db = chrome.storage.local;
 let scene, bitmap = null;
@@ -9,13 +9,22 @@ const toDataURL = blob => new Promise((ok, no) => {
 });
 const decode = async url => createImageBitmap(await (await fetch(url)).blob());
 
+const NO_BOOK = '이름 없는 책';
+const show = id => ['editor', 'shelf', 'book'].forEach(k => { $(k).hidden = k !== id; });
+
 // ── 편집 화면 ──
 async function openScene(s) {
   scene = s; bitmap = null;
   scene.title ??= '';
+  // 담을 책: 이미 정한 책 → 이 대화방에서 마지막으로 쓴 책 → 대화방 제목 → 처음 나온 화자
+  const room = 'room:' + scene.roomId;
+  scene.book ??= (scene.roomId && (await db.get(room))[room])
+    || scene.roomTitle || scene.lines.find(l => l.speaker && l.speaker !== '나')?.speaker || '';
+  $('inBook').value = scene.book;
+  $('bookList').replaceChildren(...(await allBooks()).map(b => new Option(b.name, b.name)));
   // 처음에는 스냅샷 바로 앞 8문장을 골라 두어요.
   scene.lines.forEach((l, i) => { l.on ??= i >= scene.lines.length - 8; });
-  $('shelf').hidden = true; $('editor').hidden = false;
+  show('editor');
   $('title').value = scene.title; $('speaker').checked = !!scene.showSpeaker;
   say(''); drawLines(); draw();
   await loadImage();
@@ -64,6 +73,7 @@ function draw() {
   $('preview').replaceChildren(...renderScene(scene, bitmap));
 }
 
+$('inBook').oninput = e => { scene.book = e.target.value; };
 $('title').oninput = e => { scene.title = e.target.value; draw(); };
 $('speaker').onchange = e => { scene.showSpeaker = e.target.checked; draw(); };
 $('add').onclick = () => { scene.lines.push({ kind: 'narration', text: '', speaker: '', on: true }); drawLines(); draw(); $('lines').lastChild.querySelector('textarea').focus(); };
@@ -81,42 +91,94 @@ $('png').onclick = async () => {
 };
 $('keep').onclick = async () => {
   try {
-    await db.set({ ['scene:' + scene.id]: scene });
+    scene.book = scene.book.trim() || NO_BOOK;
+    $('inBook').value = scene.book;
+    await db.set({ ['scene:' + scene.id]: scene, ...(scene.roomId && { ['room:' + scene.roomId]: scene.book }) });
     await db.remove('draft:' + scene.id);
     history.replaceState(null, '', '?scene=' + scene.id);
-    say('책장에 담았어요.');
+    say(`‘${scene.book}’에 담았어요.`);
   } catch { say('담지 못했어요. 컴퓨터 저장 공간을 확인해 주세요.'); }
 };
 
 // ── 책장 ──
 const allScenes = async () => Object.entries(await db.get(null))
   .filter(([k]) => k.startsWith('scene:')).map(([, v]) => v).sort((a, b) => a.createdAt - b.createdAt);
-const sheetsOf = async s => renderScene(s, s.image?.startsWith('data:') ? await decode(s.image) : null);
+const sheetsOf = async s => renderScene(s, await bitmapOf(s));
+
+const bitmapOf = s => s.image?.startsWith('data:') ? decode(s.image) : null;
+
+// 장면을 책 이름별로 묶어요. 최근에 담은 책이 앞에 와요.
+async function allBooks() {
+  const books = new Map();
+  for (const s of await allScenes()) {
+    const name = s.book || NO_BOOK;
+    if (!books.has(name)) books.set(name, { name, scenes: [], people: [] });
+    const book = books.get(name);
+    book.scenes.push(s);
+    for (const l of s.lines) if (l.on && l.speaker && l.speaker !== '나' && !book.people.includes(l.speaker)) book.people.push(l.speaker);
+  }
+  return [...books.values()].sort((a, b) => b.scenes.at(-1).createdAt - a.scenes.at(-1).createdAt);
+}
 
 async function openShelf() {
   history.replaceState(null, '', location.pathname);
-  $('editor').hidden = true; $('shelf').hidden = false;
-  const list = await allScenes();
-  $('empty').hidden = !!list.length; $('pdf').hidden = !list.length;
-  $('cards').replaceChildren(...await Promise.all(list.map(async s => {
-    const li = document.createElement('li'), cap = document.createElement('div'), name = document.createElement('strong');
+  show('shelf');
+  const books = await allBooks();
+  $('empty').hidden = !!books.length;
+  $('books').replaceChildren(...await Promise.all(books.map(async b => {
+    const li = document.createElement('li'), open = document.createElement('button');
+    const cover = Object.assign(new Image(), { src: renderCover(b, await bitmapOf(b.scenes[0])).toDataURL('image/jpeg', .85), alt: '' });
+    const name = Object.assign(document.createElement('strong'), { textContent: b.name });
+    const count = Object.assign(document.createElement('small'), { textContent: `장면 ${b.scenes.length}개` });
+    open.onclick = () => openBook(b.name);
+    open.append(cover, name, count); li.append(open); return li;
+  })));
+}
+
+// ── 책 한 권 ──
+let current = null;
+async function openBook(name) {
+  current = (await allBooks()).find(b => b.name === name);
+  if (!current) return openShelf();
+  history.replaceState(null, '', '?book=' + encodeURIComponent(name));
+  show('book');
+  $('bookName').value = name; $('bookStatus').textContent = '';
+  $('cards').replaceChildren(...await Promise.all(current.scenes.map(async s => {
+    const li = document.createElement('li'), cap = document.createElement('div'), title = document.createElement('strong');
     const pic = Object.assign(new Image(), { src: (await sheetsOf(s))[0].toDataURL('image/jpeg', .8), alt: '' });
     const edit = Object.assign(document.createElement('button'), { textContent: '고치기', onclick: () => openScene(s) });
     const del = Object.assign(document.createElement('button'), { textContent: '삭제' });
-    del.onclick = async () => { if (confirm('이 장면을 책장에서 삭제할까요? 되돌릴 수 없어요.')) { await db.remove('scene:' + s.id); openShelf(); } };
-    name.textContent = s.title || '제목 없는 장면'; cap.className = 'cap';
-    cap.append(name, edit, del); li.append(pic, cap); return li;
+    del.onclick = async () => { if (confirm('이 장면을 책에서 삭제할까요? 되돌릴 수 없어요.')) { await db.remove('scene:' + s.id); openBook(name); } };
+    title.textContent = s.title || '제목 없는 장면'; cap.className = 'cap';
+    cap.append(title, edit, del); li.append(pic, cap); return li;
   })));
 }
+
+$('rename').onclick = async () => {
+  const to = $('bookName').value.trim(), from = current.name;
+  if (!to || to === from) return;
+  if ((await allBooks()).some(b => b.name === to) && !confirm(`‘${to}’ 책이 이미 있어요. 두 책을 합칠까요?`)) return;
+  const changes = {};
+  for (const s of current.scenes) changes['scene:' + s.id] = { ...s, book: to };
+  for (const [k, v] of Object.entries(await db.get(null))) if (k.startsWith('room:') && v === from) changes[k] = to;
+  await db.set(changes);
+  await openBook(to);
+  $('bookStatus').textContent = '이름을 바꿨어요.';
+};
+
 $('goShelf').onclick = openShelf;
 $('pdf').onclick = async () => {
   $('pdf').disabled = true;
-  const pics = [];
-  for (const s of await allScenes()) for (const c of await sheetsOf(s)) pics.push(Object.assign(new Image(), { src: c.toDataURL('image/jpeg', .92) }));
+  const sheets = [coverSheet(current, await bitmapOf(current.scenes[0]))];
+  for (const s of current.scenes) sheets.push(...await sheetsOf(s));
+  const pics = sheets.map(c => Object.assign(new Image(), { src: c.toDataURL('image/jpeg', .92) }));
   await Promise.all(pics.map(p => p.decode()));
   $('print').replaceChildren(...pics);
   $('pdf').disabled = false;
+  const old = document.title;
+  document.title = safe(current.name); // PDF 파일 이름이 돼요.
   print(); // 인쇄 창에서 'PDF로 저장'을 골라요.
+  document.title = old;
 };
 
 // ── 점검 ──
@@ -135,4 +197,4 @@ await loadFonts();
 const q = new URLSearchParams(location.search);
 const key = q.has('draft') ? 'draft:' + q.get('draft') : q.has('scene') ? 'scene:' + q.get('scene') : null;
 const found = key && (await db.get(key))[key];
-found ? openScene(found) : openShelf();
+found ? openScene(found) : q.has('book') ? openBook(q.get('book')) : openShelf();
