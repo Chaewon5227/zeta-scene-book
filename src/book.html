@@ -1,0 +1,26 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>장면책</title><link rel="stylesheet" href="book.css"></head><body>
+<header><h1>장면책</h1><nav><button id="goShelf" class="plain">책장</button></nav></header>
+<main id="editor" hidden>
+  <section class="tools" aria-label="장면 다듬기">
+    <label class="field">장면 제목<input id="title" maxlength="40" placeholder="예: 아직 이른 아침"></label>
+    <div class="row"><h2>책에 넣을 문장</h2><label class="check"><input type="checkbox" id="speaker"> 말한 사람 표시</label></div>
+    <p class="hint" id="count"></p>
+    <ol id="lines"></ol>
+    <button id="add" class="plain">문장 추가</button>
+  </section>
+  <section class="stage" aria-label="미리보기">
+    <div class="actions"><button id="keep" class="main">책장에 담기</button><button id="png">이미지로 저장</button><span id="status" role="status"></span></div>
+    <div id="imageHelp" hidden><p id="imageMsg"></p>
+      <label class="filebtn">이미지 파일 고르기<input type="file" id="file" accept="image/*"></label></div>
+    <div id="preview"></div>
+  </section>
+</main>
+<main id="shelf" hidden>
+  <div class="shelfhead"><h2>책장</h2><button id="pdf" class="main">책으로 저장 (PDF)</button></div>
+  <p id="empty" hidden>아직 담은 장면이 없어요. 제타 대화방에서 스냅샷 위의 ‘장면 저장’ 버튼을 눌러 보세요.</p>
+  <ul id="cards"></ul>
+  <details class="help"><summary>제타에 ‘장면 저장’ 버튼이 안 보여요</summary><p>제타 탭을 새로고침해 보세요. 그래도 안 보이면 상태를 점검해 주세요.</p><button id="check">상태 점검</button><div id="report" hidden><p>점검 결과예요. 대화 내용은 들어 있지 않아요.</p><textarea id="reportText" readonly rows="10" aria-label="점검 결과"></textarea></div></details>
+</main>
+<div id="print" aria-hidden="true"></div>
+<script type="module" src="book.js"></script></body></html>
